@@ -8,11 +8,18 @@
     "start": "next start"
   },
   "dependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.10",
+    "mysql2": "^3.24.6",
     "next": "16.4.3",
+    "postcss": "^8.5.32",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
     "babel-plugin-react-compiler": "1.0.0"
   }
 }

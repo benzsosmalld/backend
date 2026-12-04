@@ -1,140 +1,311 @@
-import { NextResponse } from "next/server";
 
-//================================================================================
-// GET Function (ดึงข้อมูลตาม ID)
-//================================================================================
-export async function GET(request, { params }) {
+import { NextResponse } from 'next/server';
+import db from '../../../lib/db';
+import bcrypt from 'bcryptjs';
+
+// ตรวจสอบ ID
+function validId(id) {
+  return /^\d+$/.test(String(id)) && Number(id) > 0;
+}
+
+// GET: ดึงข้อมูลสมาชิกตาม ID
+export async function GET(req, { params }) {
   try {
-    const { id } = await params; // ดึงค่า ID จาก URL (เช่น 22)
-    console.log({ success: true, message: `ดึงข้อมูลผู้ใช้ ID: ${id} สำเร็จ`, status: 200 });
+    const { id } = await params;
+
+    if (!validId(id)) {
+      return NextResponse.json(
+        { error: 'ID ไม่ถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    const [rows] = await db.query(
+      `SELECT id, firstname, fullname, lastname, username, status
+       FROM tbl_users
+       WHERE id = ?`,
+      [id]
+    );
+
+    if (rows.length === 0) {
+      return NextResponse.json(
+        { error: 'ไม่พบข้อมูลสมาชิก' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      status: 'ok',
+      data: rows[0]
+    });
+
+  } catch (err) {
+    console.error('GET error:', err);
 
     return NextResponse.json(
-      {
-        success: true,
-        message: `ดึงข้อมูลผู้ใช้ ID: ${id} สำเร็จ`,
-        userId: id,
-      },
-      { status: 200 }
-    );
-  } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์",
-        error: error instanceof Error ? error.message : "Internal Server Error",
-      },
+      { error: 'Database error' },
       { status: 500 }
     );
   }
 }
 
-//================================================================================
-// POST Function (สร้าง/เพิ่มข้อมูล)
-//================================================================================
-export async function POST(request, { params }) {
+// PUT: แก้ไขข้อมูลสมาชิกทั้งหมด
+export async function PUT(req, { params }) {
   try {
     const { id } = await params;
-    const body = await request.json().catch(() => ({})); // รองรับกรณีส่ง Body มาด้วย
-    
-    console.log({ success: true, message: `เพิ่มข้อมูลสำหรับผู้ใช้ ID: ${id} สำเร็จ`, status: 201 });
+    const body = await req.json();
+
+    if (!validId(id)) {
+      return NextResponse.json(
+        { error: 'ID ไม่ถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    const {
+      firstname,
+      fullname,
+      lastname,
+      username,
+      password,
+      status = 'active'
+    } = body;
+
+    if (
+      typeof firstname !== 'string' || !firstname.trim() ||
+      typeof fullname !== 'string' || !fullname.trim() ||
+      typeof lastname !== 'string' || !lastname.trim() ||
+      typeof username !== 'string' || !username.trim() ||
+      typeof password !== 'string' || !password ||
+      typeof status !== 'string' || !status.trim()
+    ) {
+      return NextResponse.json(
+        { error: 'กรุณากรอกข้อมูลให้ครบถ้วนและถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    const [users] = await db.query(
+      'SELECT id FROM tbl_users WHERE id = ?',
+      [id]
+    );
+
+    if (users.length === 0) {
+      return NextResponse.json(
+        { error: 'ไม่พบข้อมูลสมาชิก' },
+        { status: 404 }
+      );
+    }
+
+    const cleanUsername = username.trim();
+
+    const [existing] = await db.query(
+      'SELECT id FROM tbl_users WHERE username = ? AND id != ?',
+      [cleanUsername, id]
+    );
+
+    if (existing.length > 0) {
+      return NextResponse.json(
+        { error: 'Username นี้ถูกใช้งานแล้ว' },
+        { status: 409 }
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    await db.query(
+      `UPDATE tbl_users
+       SET firstname = ?, fullname = ?, lastname = ?,
+           username = ?, password = ?, status = ?
+       WHERE id = ?`,
+      [
+        firstname.trim(),
+        fullname.trim(),
+        lastname.trim(),
+        cleanUsername,
+        hashedPassword,
+        status.trim(),
+        id
+      ]
+    );
+
+    return NextResponse.json({
+      status: 'ok',
+      message: 'แก้ไขข้อมูลสมาชิกสำเร็จ',
+      id: Number(id)
+    });
+
+  } catch (err) {
+    console.error('PUT error:', err);
+
+    if (err.code === 'ER_DUP_ENTRY') {
+      return NextResponse.json(
+        { error: 'ข้อมูลซ้ำในระบบ' },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json(
-      {
-        success: true,
-        message: `เพิ่มข้อมูลสำหรับผู้ใช้ ID: ${id} สำเร็จ`,
-        data: body,
-      },
-      { status: 201 }
-    );
-  } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์",
-        error: error instanceof Error ? error.message : "Internal Server Error",
-      },
+      { error: 'Database error' },
       { status: 500 }
     );
   }
 }
 
-//================================================================================
-// PUT Function (แก้ไขข้อมูลทั้งหมด)
-//================================================================================
-export async function PUT(request, { params }) {
+// PATCH: แก้ไขข้อมูลสมาชิกบางส่วน
+export async function PATCH(req, { params }) {
   try {
     const { id } = await params;
-    const body = await request.json().catch(() => ({}));
+    const body = await req.json();
+
+    if (!validId(id)) {
+      return NextResponse.json(
+        { error: 'ID ไม่ถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: 'รูปแบบข้อมูลไม่ถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    const [users] = await db.query(
+      'SELECT id FROM tbl_users WHERE id = ?',
+      [id]
+    );
+
+    if (users.length === 0) {
+      return NextResponse.json(
+        { error: 'ไม่พบข้อมูลสมาชิก' },
+        { status: 404 }
+      );
+    }
+
+    const allowedFields = [
+      'firstname',
+      'fullname',
+      'lastname',
+      'username',
+      'password',
+      'status'
+    ];
+
+    const updates = [];
+    const values = [];
+
+    for (const field of allowedFields) {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        let value = body[field];
+
+        if (typeof value !== 'string' || !value.trim()) {
+          return NextResponse.json(
+            { error: `ข้อมูล ${field} ไม่ถูกต้อง` },
+            { status: 400 }
+          );
+        }
+
+        if (field === 'password') {
+          value = await bcrypt.hash(value, 10);
+        } else {
+          value = value.trim();
+        }
+
+        updates.push(`${field} = ?`);
+        values.push(value);
+      }
+    }
+
+    if (updates.length === 0) {
+      return NextResponse.json(
+        { error: 'ไม่มีข้อมูลที่ต้องการแก้ไข' },
+        { status: 400 }
+      );
+    }
+
+    if (body.username !== undefined) {
+      const [existing] = await db.query(
+        'SELECT id FROM tbl_users WHERE username = ? AND id != ?',
+        [body.username.trim(), id]
+      );
+
+      if (existing.length > 0) {
+        return NextResponse.json(
+          { error: 'Username นี้ถูกใช้งานแล้ว' },
+          { status: 409 }
+        );
+      }
+    }
+
+    values.push(id);
+
+    await db.query(
+      `UPDATE tbl_users
+       SET ${updates.join(', ')}
+       WHERE id = ?`,
+      values
+    );
+
+    return NextResponse.json({
+      status: 'ok',
+      message: 'แก้ไขข้อมูลสมาชิกสำเร็จ',
+      id: Number(id)
+    });
+
+  } catch (err) {
+    console.error('PATCH error:', err);
+
+    if (err.code === 'ER_DUP_ENTRY') {
+      return NextResponse.json(
+        { error: 'ข้อมูลซ้ำในระบบ' },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json(
-      {
-        success: true,
-        message: `แก้ไขข้อมูลทั้งหมดของ User ID: ${id} สำเร็จ`,
-        data: body,
-      },
-      { status: 200 }
-    );
-  } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์",
-        error: error instanceof Error ? error.message : "Internal Server Error",
-      },
+      { error: 'Database error' },
       { status: 500 }
     );
   }
 }
 
-//================================================================================
-// PATCH Function (แก้ไขข้อมูลบางส่วน)
-//================================================================================
-export async function PATCH(request, { params }) {
-  try {
-    const { id } = await params;
-    const body = await request.json().catch(() => ({}));
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: `อัปเดตข้อมูลบางส่วนของ User ID: ${id} สำเร็จ`,
-        data: body,
-      },
-      { status: 200 }
-    );
-  } catch (error) {
-    return NextResponse.json(
-      {
-        success: false,
-        message: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์",
-        error: error instanceof Error ? error.message : "Internal Server Error",
-      },
-      { status: 500 }
-    );
-  }
-}
-
-//================================================================================
-// DELETE Function (ลบข้อมูล)
-//================================================================================
-export async function DELETE(request, { params }) {
+// DELETE: ลบข้อมูลสมาชิกตาม ID
+export async function DELETE(req, { params }) {
   try {
     const { id } = await params;
 
-    return NextResponse.json(
-      {
-        success: true,
-        message: `ลบผู้ใช้ ID: ${id} สำเร็จ`,
-      },
-      { status: 200 }
+    if (!validId(id)) {
+      return NextResponse.json(
+        { error: 'ID ไม่ถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    const [result] = await db.query(
+      'DELETE FROM tbl_users WHERE id = ?',
+      [id]
     );
-  } catch (error) {
+
+    if (result.affectedRows === 0) {
+      return NextResponse.json(
+        { error: 'ไม่พบข้อมูลสมาชิก' },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      status: 'ok',
+      message: 'ลบข้อมูลสมาชิกสำเร็จ',
+      id: Number(id)
+    });
+
+  } catch (err) {
+    console.error('DELETE error:', err);
+
     return NextResponse.json(
-      {
-        success: false,
-        message: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์",
-        error: error instanceof Error ? error.message : "Internal Server Error",
-      },
+      { error: 'Database error' },
       { status: 500 }
     );
   }
